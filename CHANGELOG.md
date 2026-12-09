@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.1
+
+- Fix: the Poll Results panel kept showing the content from when its button was first added (for example "no poll yet"), so a poll started while the panel was closed did not appear and the sharing options were missing. The panel now always renders the current state when it is opened.
+
 ## 1.0.0
 
 First public release.

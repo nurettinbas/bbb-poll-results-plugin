@@ -1,7 +1,7 @@
 {
   "requiredSdkVersion": "~0.0.105",
   "name": "BbbPollResultsPlugin",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "javascriptEntrypointUrl": "BbbPollResultsPlugin.js",
   "enabledForBreakoutRooms": true,
   "dataChannels": [

@@ -167,6 +167,11 @@ function App({ pluginUuid: uuid }: AppProps): React.ReactElement | null {
     </ErrorBoundary>
   );
 
+  // BBB calls contentFunction whenever the panel is opened, which can be long after the item was
+  // registered, so it must render the latest content, not the content captured at registration.
+  const contentRef = useRef(content);
+  contentRef.current = content;
+
   // Panel button in the BBB sidebar. It never opens by itself; only the owner's own
   // "Share results" button asks for it to open.
   useEffect(() => {
@@ -189,7 +194,7 @@ function App({ pluginUuid: uuid }: AppProps): React.ReactElement | null {
         contentFunction: (element: HTMLElement) => {
           const root = ReactDOM.createRoot(element);
           rootRef.current = root;
-          root.render(content);
+          root.render(contentRef.current);
           return root;
         },
       }),
@@ -198,7 +203,14 @@ function App({ pluginUuid: uuid }: AppProps): React.ReactElement | null {
   }, [showPanel, t, openNonce]);
 
   useEffect(() => {
-    if (rootRef.current) rootRef.current.render(content);
+    const root = rootRef.current;
+    if (!root) return;
+    try {
+      root.render(content);
+    } catch {
+      // The panel was closed and BBB unmounted the root; the next open creates a new one.
+      if (rootRef.current === root) rootRef.current = null;
+    }
   });
 
   useEffect(() => {
