@@ -68,6 +68,7 @@ export function parsePayload(raw: unknown, channel: ChannelKey): SharedPayload |
     respondents,
     options,
   };
+  if (isMods && typeof raw.rk === 'string' && /^[a-z0-9]{1,16}$/.test(raw.rk)) payload.rk = raw.rk;
   if (isMods && !payload.secret && raw.voters !== undefined) {
     const voters = parseVoters(raw.voters, options.length);
     if (!voters) return null;

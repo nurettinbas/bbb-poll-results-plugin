@@ -3,12 +3,15 @@ import { useEffect, useState } from 'react';
 import type { Audience, SharedPayload } from '../lib/types';
 import { AUDIENCES } from '../lib/audience';
 import type { MessageKey, Translate } from '../i18n';
+import type { Candidate } from '../lib/selection';
 import { ResultCard } from './result-card';
+import { PeoplePicker } from './people-picker';
 import { button, colors, heading, muted, notice, panel } from './styles';
 
 const AUDIENCE_LABEL: Record<Audience, MessageKey> = {
   owner: 'audienceOwner',
   moderators: 'audienceModerators',
+  selected: 'audienceSelected',
   everyone: 'audienceEveryone',
 };
 
@@ -21,6 +24,11 @@ export interface OwnerState {
   /** Live results or the data channel cannot be used. */
   unavailable: boolean;
   onChange: (audience: Audience) => void;
+  /** People the owner can pick for the "selected" audience (moderators always see). */
+  candidates: Candidate[];
+  /** Picked people (stable keys, may include people not in the meeting right now). */
+  selected: string[];
+  onSelect: (selected: string[]) => void;
 }
 
 export interface PanelContentProps {
@@ -40,8 +48,12 @@ export interface PanelContentProps {
   onVisible: (visible: boolean) => void;
 }
 
-function describe(t: Translate, audience: Audience, secret: boolean): string {
+function describe(t: Translate, audience: Audience, secret: boolean, pickedCount: number): string {
   if (audience === 'moderators') return t(secret ? 'describeModeratorsSecret' : 'describeModerators');
+  if (audience === 'selected') {
+    if (pickedCount === 0) return t('describeSelectedNone');
+    return t(secret ? 'describeSelectedSecret' : 'describeSelected', { count: pickedCount });
+  }
   if (audience === 'everyone') return t(secret ? 'describeEveryoneSecret' : 'describeEveryone');
   return t('describeOwner');
 }
@@ -51,6 +63,8 @@ function OwnerControls({ t, owner }: { t: Translate; owner: OwnerState }): React
   const secret = owner.payload?.secret === true;
   const quiz = owner.payload?.quiz === true;
   const disabled = owner.unavailable;
+  const pickedKeys = new Set(owner.selected);
+  const pickedCount = owner.candidates.filter((c) => pickedKeys.has(c.key)).length;
 
   const choose = (audience: Audience) => {
     if (disabled || audience === owner.audience) {
@@ -72,7 +86,15 @@ function OwnerControls({ t, owner }: { t: Translate; owner: OwnerState }): React
       <div
         role="radiogroup"
         aria-labelledby="bbb-poll-results-who"
-        style={{ display: 'flex', border: `1px solid ${colors.border}`, borderRadius: 8, overflow: 'hidden' }}
+        style={{
+          display: 'grid',
+          gridTemplateColumns: '1fr 1fr',
+          gap: 1,
+          background: colors.border,
+          border: `1px solid ${colors.border}`,
+          borderRadius: 8,
+          overflow: 'hidden',
+        }}
       >
         {AUDIENCES.map((audience) => {
           const selected = owner.audience === audience;
@@ -86,10 +108,9 @@ function OwnerControls({ t, owner }: { t: Translate; owner: OwnerState }): React
               onClick={() => choose(audience)}
               data-test={`bbbPollResultsAudience-${audience}`}
               style={{
-                flex: 1,
                 minHeight: 44,
+                padding: '0 6px',
                 border: 'none',
-                borderInlineStart: audience === 'owner' ? 'none' : `1px solid ${colors.border}`,
                 background: selected ? colors.primary : colors.surface,
                 color: selected ? colors.primaryText : colors.text,
                 fontFamily: 'inherit',
@@ -124,9 +145,19 @@ function OwnerControls({ t, owner }: { t: Translate; owner: OwnerState }): React
         </div>
       ) : (
         <p style={{ ...muted, margin: '8px 0 0' }} aria-live="polite">
-          {owner.unavailable ? t('shareUnavailable') : owner.pending ? t('sharing') : describe(t, owner.audience, secret)}
+          {owner.unavailable ? t('shareUnavailable') : owner.pending ? t('sharing') : describe(t, owner.audience, secret, pickedCount)}
         </p>
       )}
+
+      {owner.audience === 'selected' && !confirming ? (
+        <PeoplePicker
+          t={t}
+          candidates={owner.candidates}
+          selected={owner.selected}
+          disabled={disabled}
+          onChange={owner.onSelect}
+        />
+      ) : null}
     </div>
   );
 }
@@ -155,9 +186,11 @@ export function PanelContent(props: PanelContentProps): React.ReactElement {
       <>
         {ownerLeft && shared.status === 'live' ? <p role="status" style={notice}>{t('ownerLeft')}</p> : null}
         <p style={{ ...muted, margin: '0 0 12px', fontSize: 12 }}>
-          {shared.audience === 'mods' ? t('sharedWithModerators') : t('sharedWithEveryone')}
+          {shared.audience === 'mods'
+            ? t(isModerator ? 'sharedWithModerators' : 'sharedWithYou')
+            : t('sharedWithEveryone')}
         </p>
-        <ResultCard t={t} payload={shared} showVoters={isModerator && shared.audience === 'mods'} />
+        <ResultCard t={t} payload={shared} showVoters={shared.audience === 'mods'} />
       </>
     );
   } else if (revoked) {

@@ -19,7 +19,10 @@ import { CURRENT_POLL_SUBSCRIPTION, CURRENT_POLL_SUBSCRIPTION_BASIC } from '../l
 import { errorMessage, preferWorking } from '../lib/subscription';
 import { ownEntries, pickShared } from '../lib/validate';
 import { cleanId } from '../lib/text';
-import { MAX_ID } from '../lib/limits';
+import { MAX_ID, MAX_SELECTED } from '../lib/limits';
+import {
+  candidatesOf, loadChoice, receiversOf, saveChoice,
+} from '../lib/selection';
 import { directionOf, pickMessages, translator } from '../i18n';
 import { ChannelHandle, OwnerRelay, OwnerRelayState } from './owner-relay';
 import { PanelContent } from './panel';
@@ -94,22 +97,57 @@ function App({ pluginUuid: uuid }: AppProps): React.ReactElement | null {
   const channels: Record<ChannelKey, ChannelHandle> = { mods: handle(modsChannel), all: handle(allChannel) };
   const deletedRef = useRef(new Set<string>());
 
-  // What this user may see. A viewer never gets "mods" rows from BBB; the role check only avoids work.
+  // What this user may see. BBB's database decides which rows reach this client.
   const context = poll ? { ownerId: poll.ownerId, pollId: poll.pollId, secret: poll.secret } : null;
-  const modsShared = context && isModerator ? pickShared(channels.mods.entries, 'mods', context) : null;
+  // No role check: BBB returns "mods" rows only to moderators and to people the owner picked.
+  const modsShared = context ? pickShared(channels.mods.entries, 'mods', context) : null;
   const allShared = context ? pickShared(channels.all.entries, 'all', context) : null;
   const shared = isOwner ? null : (modsShared ?? allShared);
 
   // Owner state.
-  const [desired, setDesired] = useState<{ pollId: string; audience: Audience } | null>(null);
+  const [desired, setDesired] = useState<{ pollId: string; audience: Audience; selected: string[] } | null>(null);
   const [ownerState, setOwnerState] = useState<OwnerRelayState | null>(null);
   const onOwnerState = useCallback((state: OwnerRelayState) => setOwnerState({ ...state }), []);
-  const onAudience = useCallback((audience: Audience) => {
-    if (poll) setDesired({ pollId: poll.pollId, audience });
-  }, [poll?.pollId]);
+  const pollIdRef = useRef<string | null>(null);
+  pollIdRef.current = poll?.pollId ?? null;
+  const ownerAudience = ownerState?.audience ?? 'owner';
+  const choose = useCallback((change: { audience?: Audience; selected?: string[] }) => {
+    const pollId = pollIdRef.current;
+    if (!pollId) return;
+    setDesired((prev) => {
+      const base = prev && prev.pollId === pollId ? prev : { pollId, audience: ownerAudience, selected: [] };
+      const next = {
+        pollId,
+        audience: change.audience ?? base.audience,
+        selected: (change.selected ?? base.selected).slice(0, MAX_SELECTED),
+      };
+      saveChoice(pollId, { audience: next.audience, selected: next.selected });
+      return next;
+    });
+  }, [ownerAudience]);
+  const onAudience = useCallback((audience: Audience) => choose({ audience }), [choose]);
+  const onSelected = useCallback((selected: string[]) => choose({ audience: 'selected', selected }), [choose]);
   useEffect(() => {
     if (!isOwner) setOwnerState(null);
   }, [isOwner]);
+  // After a page reload, the owner's choice for the current poll comes back from this tab's storage.
+  useEffect(() => {
+    if (!isOwner || !poll) return;
+    if (desired && desired.pollId === poll.pollId) return;
+    const stored = loadChoice(poll.pollId);
+    if (stored) setDesired({ pollId: poll.pollId, ...stored });
+  }, [isOwner, poll?.pollId]);
+
+  const candidates = useMemo(
+    () => (isOwner && poll ? candidatesOf(usersResponse?.data?.user, poll.ownerId) : []),
+    [isOwner, poll?.ownerId, usersResponse?.data?.user],
+  );
+  const ownDesired = desired && poll && desired.pollId === poll.pollId ? desired : null;
+  const selectedKeys = ownDesired?.selected ?? [];
+  const extraReceivers = useMemo(
+    () => (ownDesired?.audience === 'selected' ? receiversOf(candidates, selectedKeys) : []),
+    [ownDesired?.audience, candidates, selectedKeys.join('|')],
+  );
 
   // Remove own entries that no longer belong to the current poll (older polls, duplicates, or
   // someone else started a new poll). Only when the poll state is known, so nothing live is lost.
@@ -133,7 +171,7 @@ function App({ pluginUuid: uuid }: AppProps): React.ReactElement | null {
   const lastSharedPollRef = useRef<string | null>(null);
   if (shared) lastSharedPollRef.current = shared.pollId;
   const revoked = !shared && !!poll && lastSharedPollRef.current === poll.pollId;
-  const showPanel = isOwner || isModerator || !!allShared || panelVisible;
+  const showPanel = isOwner || isModerator || !!modsShared || !!allShared || panelVisible;
 
   const seenPollRef = useRef<string | null>(null);
   if (panelVisible && shared) seenPollRef.current = shared.pollId;
@@ -155,6 +193,9 @@ function App({ pluginUuid: uuid }: AppProps): React.ReactElement | null {
           pending: ownerState?.pending ?? false,
           unavailable: ownerState?.unavailable ?? !pluginApi.useDataChannel,
           onChange: onAudience,
+          candidates,
+          selected: selectedKeys,
+          onSelect: onSelected,
         } : null}
         shared={shared}
         isModerator={isModerator}
@@ -247,7 +288,8 @@ function App({ pluginUuid: uuid }: AppProps): React.ReactElement | null {
         pluginApi={pluginApi}
         userId={userId}
         poll={poll}
-        desired={desired && desired.pollId === poll.pollId ? desired.audience : null}
+        desired={ownDesired ? ownDesired.audience : null}
+        extraReceivers={extraReceivers}
         channels={channels}
         deleted={deletedRef.current}
         onState={onOwnerState}

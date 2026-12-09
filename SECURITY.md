@@ -15,6 +15,8 @@ Only the latest release gets security fixes.
 | Risk | Control |
 |---|---|
 | A participant reads results shared only with moderators | BigBlueButton filters data channel rows by receiver role in its database view `v_pluginDataChannelEntry_private`. The plugin's own role checks only hide parts of the interface. |
+| A participant who was not picked reads a "Selected people" share | The picked users are added as `userId` receivers, filtered by the same database view. When the list changes, a new entry is written and the old one is deleted at once. |
+| A picked participant learns the quiz answer before voting | With picked users, the owner leaves the answer key out while the poll is running. |
 | Names, user IDs or the quiz answer key reach participants | The "everyone" payload is built from an allow-list of fields. Receivers also remove these fields from any "everyone" entry. |
 | Names leak in an anonymous poll | The owner never adds names for an anonymous poll. Receivers remove names whenever `v_poll.secret` is true, even if a payload contains them. |
 | Fake results from another moderator or presenter | Receivers accept only entries whose `createdBy` is the current poll's `ownerId`. |
@@ -45,15 +47,20 @@ Run this on a test server. Use four browsers: the owner, a moderator, a particip
    - A confirmation is required first.
    - Afterwards the participant sees counts only.
    - The participant's WebSocket traffic contains no names and no quiz answer key.
-4. **Only me** is chosen again: the results disappear for everyone else.
-5. The participant is promoted, then demoted: results appear, then disappear.
-6. The owner reloads the page: the choice is kept.
-7. The owner leaves the meeting: the others see "no longer updating".
-8. The presenter changes during a poll: the owner keeps control.
-9. Anonymous poll: moderators see no names.
-10. Quiz: participants never see the correct answer.
-11. Breakout room: the plugin behaves the same.
-12. Forged writes:
+4. **Selected people** is chosen and one participant is ticked:
+   - That participant sees live results and names. Other participants see nothing, also in their WebSocket traffic.
+   - Unticking the participant removes the results from their screen.
+   - The ticked participant reloads the page: they get the results again.
+   - Quiz: the ticked participant does not get the correct answer while the poll runs.
+5. **Only me** is chosen again: the results disappear for everyone else.
+6. The participant is promoted, then demoted: results appear, then disappear.
+7. The owner reloads the page: the choice is kept.
+8. The owner leaves the meeting: the others see "no longer updating".
+9. The presenter changes during a poll: the owner keeps control.
+10. Anonymous poll: moderators see no names.
+11. Quiz: participants never see the correct answer.
+12. Breakout room: the plugin behaves the same.
+13. Forged writes:
     - A hand-written `pushEntry` from a participant is rejected.
     - A fake entry written by another moderator is not shown.
-13. Mobile width (390 px): the panel and its controls are usable.
+14. Mobile width (390 px): the panel and its controls are usable.

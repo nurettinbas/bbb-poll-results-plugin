@@ -13,3 +13,5 @@ export const WRITE_INTERVAL_LARGE_MS = 3000;
 export const LARGE_VOTER_COUNT = 500;
 /** A push that has not shown up in the channel after this long may be retried. */
 export const PENDING_PUSH_TIMEOUT_MS = 10000;
+/** Most people the owner can pick for the "selected" audience. */
+export const MAX_SELECTED = 300;

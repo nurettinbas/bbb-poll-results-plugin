@@ -14,6 +14,7 @@ import { buildAllPayload, buildModsPayload, payloadKey } from '../lib/snapshot';
 import { ownEntries, parsePayload } from '../lib/validate';
 import { audienceFrom, channelsFor } from '../lib/audience';
 import { createThrottle, Throttle } from '../lib/throttle';
+import { receiversKey } from '../lib/selection';
 import {
   LARGE_VOTER_COUNT, PENDING_PUSH_TIMEOUT_MS, WRITE_INTERVAL_LARGE_MS, WRITE_INTERVAL_MS,
 } from '../lib/limits';
@@ -41,6 +42,8 @@ export interface OwnerRelayProps {
   poll: PollRow;
   /** Audience the owner picked in this session for this poll; null = follow what is in the channel. */
   desired: Audience | null;
+  /** For the "selected" audience: current userIds of the picked people (besides moderators). */
+  extraReceivers: string[];
   channels: Record<ChannelKey, ChannelHandle>;
   /** Entry ids already asked to be deleted (shared with the app's cleanup). */
   deleted: Set<string>;
@@ -61,7 +64,7 @@ function intervalFor(value: Replace): number {
  * Keeps the owner's data channel entries in line with the chosen audience.
  */
 export function OwnerRelay({
-  pluginApi, userId, poll, desired, channels, deleted, onState,
+  pluginApi, userId, poll, desired, extraReceivers, channels, deleted, onState,
 }: OwnerRelayProps): null {
   const liveFull = pluginApi.useCustomSubscription?.<{ poll: LivePollRow[] }>(LIVE_POLL_SUBSCRIPTION);
   const liveBasic = pluginApi.useCustomSubscription?.<{ poll: LivePollRow[] }>(LIVE_POLL_SUBSCRIPTION_BASIC);
@@ -77,7 +80,6 @@ export function OwnerRelay({
 
   const modsPayload = useMemo(() => (liveRow ? buildModsPayload(liveRow) : null), [liveRow]);
   const allPayload = useMemo(() => (liveRow ? buildAllPayload(liveRow) : null), [liveRow]);
-  const payloads: Record<ChannelKey, SharedPayload | null> = { mods: modsPayload, all: allPayload };
 
   const own = {
     mods: ownEntries(channels.mods.entries, 'mods', userId, poll.pollId),
@@ -85,12 +87,33 @@ export function OwnerRelay({
   };
   const audience = desired ?? audienceFrom({ mods: !!own.mods.current, all: !!own.all.current });
   const want = channelsFor(audience);
+
+  // Extra receivers of the moderators entry. BBB cannot change an entry's receivers, so when they
+  // change a new entry is pushed; the old one becomes stale and the app's cleanup deletes it.
+  const extra = audience === 'selected' ? extraReceivers : [];
+  const extraKey = extra.join('|');
+  const wantRk = useMemo(() => receiversKey(extra), [extraKey]);
+  const modsWithRk = useMemo(() => {
+    if (!modsPayload || !wantRk) return modsPayload;
+    // Picked people may be voters themselves: no quiz answer key while the poll is still running.
+    const options = modsPayload.status === 'live'
+      ? modsPayload.options.map(({ correct: _correct, ...option }) => option)
+      : modsPayload.options;
+    return { ...modsPayload, options, rk: wantRk };
+  }, [modsPayload, wantRk]);
+  const payloads: Record<ChannelKey, SharedPayload | null> = { mods: modsWithRk, all: allPayload };
+  const storedRk = own.mods.current ? (parsePayload(own.mods.current.payloadJson, 'mods')?.rk ?? '') : '';
+  const usable: Record<ChannelKey, ChannelEntry | null> = {
+    mods: own.mods.current && storedRk === wantRk ? own.mods.current : null,
+    all: own.all.current,
+  };
+
   const ready = !channels.mods.loading && !channels.all.loading;
-  const pending = ready && CHANNELS.some((ch) => want[ch] && !own[ch].current);
+  const pending = ready && CHANNELS.some((ch) => want[ch] && !usable[ch]);
 
   const channelsRef = useRef(channels);
   channelsRef.current = channels;
-  const pendingRef = useRef<Record<ChannelKey, { pollId: string; at: number } | null>>({ mods: null, all: null });
+  const pendingRef = useRef<Record<ChannelKey, { pollId: string; rk: string; at: number } | null>>({ mods: null, all: null });
   const lastRef = useRef<Record<ChannelKey, { entryId: string; key: string } | null>>({ mods: null, all: null });
   const throttles = useRef<Record<ChannelKey, Throttle<Replace>> | null>(null);
   if (!throttles.current) {
@@ -111,15 +134,17 @@ export function OwnerRelay({
     const timers = throttles.current!;
     for (const ch of CHANNELS) {
       const payload = payloads[ch];
-      const { current } = own[ch];
+      const current = usable[ch];
       const handle = channelsRef.current[ch];
+      const rk = ch === 'mods' ? wantRk : '';
 
       if (!want[ch]) {
         pendingRef.current[ch] = null;
         timers[ch].cancel();
-        if (current && !deleted.has(current.entryId)) {
-          deleted.add(current.entryId);
-          handle.remove([current.entryId]);
+        const existing = own[ch].current;
+        if (existing && !deleted.has(existing.entryId)) {
+          deleted.add(existing.entryId);
+          handle.remove([existing.entryId]);
         }
         continue;
       }
@@ -139,19 +164,35 @@ export function OwnerRelay({
         continue;
       }
 
+      // The entry with the old receivers must not be updated any more: the new one has to be newest.
+      if (own[ch].current) timers[ch].cancel();
       const waiting = pendingRef.current[ch];
-      if (waiting && waiting.pollId === poll.pollId && Date.now() - waiting.at < PENDING_PUSH_TIMEOUT_MS) continue;
+      if (waiting && waiting.pollId === poll.pollId && waiting.rk === rk
+        && Date.now() - waiting.at < PENDING_PUSH_TIMEOUT_MS) continue;
       if (!handle.push) continue;
-      pendingRef.current[ch] = { pollId: poll.pollId, at: Date.now() };
+      pendingRef.current[ch] = { pollId: poll.pollId, rk, at: Date.now() };
       try {
         if (ch === 'mods') {
           // The owner is listed too, so an owner who is a presenter but not a moderator still sees
-          // (and can update or delete) the entry.
+          // (and can update or delete) the entry. Picked people are added by userId; BBB's
+          // server-side view only returns the entry to these receivers.
           handle.push(payload, {
-            receivers: [{ role: DataChannelPushEntryFunctionUserRole.MODERATOR }, { userId }],
+            receivers: [
+              { role: DataChannelPushEntryFunctionUserRole.MODERATOR },
+              { userId },
+              ...extra.map((id) => ({ userId: id })),
+            ],
           });
         } else {
           handle.push(payload);
+        }
+        // Entry with the old receivers: delete right after the new push, so a person who was
+        // removed from the list stops receiving at once. Sent after the push, so moderators are
+        // not left without an entry in between.
+        const old = own[ch].current;
+        if (old && old !== current && !deleted.has(old.entryId)) {
+          deleted.add(old.entryId);
+          handle.remove([old.entryId]);
         }
       } catch (error) {
         pendingRef.current[ch] = null;

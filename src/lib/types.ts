@@ -1,7 +1,10 @@
 /** Who the owner shares the live results with. */
-export type Audience = 'owner' | 'moderators' | 'everyone';
+export type Audience = 'owner' | 'moderators' | 'selected' | 'everyone';
 
-/** Data channel sub-channels. "mods" entries are pushed with receivers [MODERATOR]; "all" entries have no receivers. */
+/**
+ * Data channel sub-channels. "mods" entries are pushed with receivers [MODERATOR, owner] plus, for the
+ * "selected" audience, the chosen users; "all" entries have no receivers.
+ */
 export type ChannelKey = 'mods' | 'all';
 
 export type PollStatus = 'live' | 'closed' | 'published';
@@ -70,6 +73,11 @@ export interface SharedPayload {
   voters?: SharedVoter[];
   /** Number of voters before the cap was applied. */
   votersTotal?: number;
+  /**
+   * "mods" payload only: short hash of the extra receivers the entry was pushed to (empty or absent
+   * = moderators only). Lets the owner see that the receivers changed and push a new entry.
+   */
+  rk?: string;
 }
 
 /** Row returned by the SDK data channel hook (only the fields this plugin reads). */

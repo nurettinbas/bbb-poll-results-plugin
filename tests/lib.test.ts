@@ -170,6 +170,7 @@ test('audience helpers', () => {
   assert.deepEqual(channelsFor('owner'), { mods: false, all: false });
   assert.deepEqual(channelsFor('moderators'), { mods: true, all: false });
   assert.deepEqual(channelsFor('everyone'), { mods: true, all: true });
+  assert.deepEqual(channelsFor('selected'), { mods: true, all: false });
   assert.equal(audienceFrom({ mods: false, all: false }), 'owner');
   assert.equal(audienceFrom({ mods: true, all: false }), 'moderators');
   assert.equal(audienceFrom({ mods: true, all: true }), 'everyone');

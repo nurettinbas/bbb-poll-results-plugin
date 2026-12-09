@@ -1,6 +1,6 @@
 {
   "name": "bbb-poll-results-plugin",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "private": true,
   "description": "BigBlueButton 3.0 plugin that lets the poll owner share live poll results with other moderators or with everyone, from a Poll Results panel.",
   "main": "./src/index.tsx",
