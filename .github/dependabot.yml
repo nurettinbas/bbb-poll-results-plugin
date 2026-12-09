@@ -1,0 +1,13 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    ignore:
+      # The SDK must match the html5PluginSdkVersion of the BigBlueButton server; update it on purpose.
+      - dependency-name: bigbluebutton-html-plugin-sdk
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

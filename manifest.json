@@ -1,0 +1,14 @@
+{
+  "requiredSdkVersion": "~0.0.105",
+  "name": "BbbPollResultsPlugin",
+  "version": "1.0.0",
+  "javascriptEntrypointUrl": "BbbPollResultsPlugin.js",
+  "enabledForBreakoutRooms": true,
+  "dataChannels": [
+    {
+      "name": "poll-results",
+      "pushPermission": ["moderator", "presenter"],
+      "replaceOrDeletePermission": ["creator"]
+    }
+  ]
+}

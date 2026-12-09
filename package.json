@@ -1,0 +1,62 @@
+{
+  "name": "bbb-poll-results-plugin",
+  "version": "1.0.0",
+  "private": true,
+  "description": "BigBlueButton 3.0 plugin that lets the poll owner share live poll results with other moderators or with everyone, from a Poll Results panel.",
+  "main": "./src/index.tsx",
+  "license": "MIT",
+  "author": "Nurettin Baş",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/nurettinbas/bbb-poll-results-plugin.git"
+  },
+  "homepage": "https://github.com/nurettinbas/bbb-poll-results-plugin#readme",
+  "bugs": {
+    "url": "https://github.com/nurettinbas/bbb-poll-results-plugin/issues"
+  },
+  "keywords": [
+    "bigbluebutton",
+    "bbb",
+    "plugin",
+    "poll",
+    "moderator"
+  ],
+  "scripts": {
+    "build": "webpack --mode production && node scripts/finalize-manifest.mjs",
+    "build-bundle": "npm run build",
+    "start": "webpack serve --mode development",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "tsx --test tests/*.test.ts"
+  },
+  "dependencies": {
+    "bigbluebutton-html-plugin-sdk": "0.0.105",
+    "react": "^18.2.0",
+    "react-dom": "^18.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.4.4",
+    "@types/react": "^18.2.15",
+    "@types/react-dom": "^18.2.7",
+    "ts-loader": "^9.4.3",
+    "tsx": "^4.23.15",
+    "typescript": "^5.1.6",
+    "webpack": "^5.83.1",
+    "webpack-cli": "^5.1.1",
+    "webpack-dev-server": "^4.15.1"
+  },
+  "browserslist": {
+    "production": [
+      ">0.2%",
+      "not dead",
+      "not op_mini all"
+    ],
+    "development": [
+      "last 1 chrome version",
+      "last 1 firefox version",
+      "last 1 safari version"
+    ]
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
